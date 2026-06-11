@@ -8,10 +8,10 @@ pub mod scorer;
 pub mod types;
 
 pub use api::recommend;
-pub use classifier::llm::{LlmClassifier, OpenAiClassifier};
+pub use classifier::llm::OpenAiClassifier;
 pub use error::{ClassifierError, RecommendError};
 pub use registry::builtin_registry;
 pub use types::{
-    AnalysisSource, Difficulty, ModelInfo, ModelOverrides, ModelSpec, PromptAnalysis,
+    AnalysisSource, Difficulty, LlmClassifier, ModelInfo, ModelOverrides, ModelSpec, PromptAnalysis,
     Recommendation, RecommendOptions, TaskType,
 };

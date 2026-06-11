@@ -1,13 +1,7 @@
 use crate::error::ClassifierError;
-use crate::types::{AnalysisSource, Difficulty, PromptAnalysis, TaskType};
+use crate::types::{AnalysisSource, Difficulty, LlmClassifier, PromptAnalysis, TaskType};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
-
-#[async_trait]
-pub trait LlmClassifier: Send + Sync {
-    async fn classify(&self, prompt: &str) -> Result<PromptAnalysis, ClassifierError>;
-}
 
 const SYSTEM_PROMPT: &str = r#"You are a prompt classifier. Reply with ONLY a JSON object:
 {
@@ -95,7 +89,6 @@ pub struct OpenAiClassifier {
     base_url: String,
     api_key: String,
     model: String,
-    timeout: Duration,
 }
 
 impl OpenAiClassifier {
@@ -105,13 +98,7 @@ impl OpenAiClassifier {
             base_url: base_url.into(),
             api_key: api_key.into(),
             model: model.into(),
-            timeout: Duration::from_secs(5),
         }
-    }
-
-    pub fn with_timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = timeout;
-        self
     }
 }
 
@@ -121,27 +108,20 @@ impl LlmClassifier for OpenAiClassifier {
         let body = build_request_body(&self.model, prompt);
         let url = format!("{}/chat/completions", self.base_url.trim_end_matches('/'));
 
-        let fut = async {
-            let resp = self
-                .client
-                .post(&url)
-                .bearer_auth(&self.api_key)
-                .json(&body)
-                .send()
-                .await
-                .map_err(|e| ClassifierError::Http(e.to_string()))?;
-            let status = resp.status();
-            let text = resp.text().await.map_err(|e| ClassifierError::Http(e.to_string()))?;
-            if !status.is_success() {
-                return Err(ClassifierError::Http(format!("status {status}: {text}")));
-            }
-            parse_response(&text)
-        };
-
-        match tokio::time::timeout(self.timeout, fut).await {
-            Ok(result) => result,
-            Err(_) => Err(ClassifierError::Timeout),
+        let resp = self
+            .client
+            .post(&url)
+            .bearer_auth(&self.api_key)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| ClassifierError::Http(e.to_string()))?;
+        let status = resp.status();
+        let text = resp.text().await.map_err(|e| ClassifierError::Http(e.to_string()))?;
+        if !status.is_success() {
+            return Err(ClassifierError::Http(format!("status {status}: {text}")));
         }
+        parse_response(&text)
     }
 }
 

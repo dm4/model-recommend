@@ -4,6 +4,7 @@ use crate::classifier::heuristic;
 use crate::error::RecommendError;
 use crate::scorer::{rank, resolve_models};
 use crate::types::{ModelSpec, Recommendation, RecommendOptions};
+use std::time::Duration;
 
 pub async fn recommend(
     prompt: &str,
@@ -25,13 +26,16 @@ pub async fn recommend(
 
     match &options.llm_fallback {
         None => Ok(annotate(preliminary, "low confidence; no LLM fallback configured")),
-        Some(classifier) => match classifier.classify(prompt).await {
-            Ok(new_analysis) => Ok(rank(&candidates, &new_analysis, options.quality_weight)),
-            Err(e) => Ok(annotate(
-                preliminary,
-                &format!("LLM fallback failed ({e}), used heuristic"),
-            )),
-        },
+        Some(classifier) => {
+            match tokio::time::timeout(Duration::from_secs(5), classifier.classify(prompt)).await {
+                Ok(Ok(new_analysis)) => Ok(rank(&candidates, &new_analysis, options.quality_weight)),
+                Ok(Err(e)) => Ok(annotate(
+                    preliminary,
+                    &format!("LLM fallback failed ({e}), used heuristic"),
+                )),
+                Err(_) => Ok(annotate(preliminary, "LLM fallback timed out, used heuristic")),
+            }
+        }
     }
 }
 

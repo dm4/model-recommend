@@ -5,6 +5,7 @@ use model_suggest::{
     recommend, AnalysisSource, ClassifierError, Difficulty, LlmClassifier, ModelSpec,
     PromptAnalysis, RecommendOptions, TaskType,
 };
+use std::time::Duration;
 
 struct MockSucceedsAsCode {
     confidence: f32,
@@ -98,4 +99,27 @@ async fn quality_weight_one_orders_by_quality() {
     ];
     let r = recommend("Implement a Rust function that ...", &models, &opts).await.unwrap();
     assert_eq!(r[0].name, "claude-sonnet-4-6");
+}
+
+#[tokio::test(start_paused = true)]
+async fn fallback_times_out_and_degrades() {
+    struct SlowMock;
+    #[async_trait]
+    impl LlmClassifier for SlowMock {
+        async fn classify(&self, _prompt: &str) -> Result<PromptAnalysis, ClassifierError> {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            unreachable!("should be cancelled by timeout before sleep finishes")
+        }
+    }
+    let opts = RecommendOptions {
+        confidence_threshold: 0.9,
+        llm_fallback: Some(Box::new(SlowMock)),
+        ..Default::default()
+    };
+    let r = recommend("hi", &[ModelSpec::Name("gpt-5".into())], &opts).await.unwrap();
+    assert!(
+        r[0].reasoning.contains("timed out"),
+        "expected timed-out marker in reasoning, got: {}",
+        r[0].reasoning
+    );
 }

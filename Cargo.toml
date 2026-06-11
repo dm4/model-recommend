@@ -15,7 +15,7 @@ reqwest     = { version = "0.12", features = ["json", "rustls-tls"], default-fea
 tokio       = { version = "1", features = ["time"] }
 
 [dev-dependencies]
-tokio              = { version = "1", features = ["full"] }
+tokio              = { version = "1", features = ["full", "test-util"] }
 axum               = "0.7"
 tower              = "0.5"
 tracing            = "0.1"

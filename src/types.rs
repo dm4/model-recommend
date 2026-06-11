@@ -1,7 +1,10 @@
 //! Public data types.
 
+use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+use crate::error::ClassifierError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -76,7 +79,10 @@ pub struct Recommendation {
     pub reasoning: String,
 }
 
-use crate::classifier::llm::LlmClassifier;
+#[async_trait]
+pub trait LlmClassifier: Send + Sync {
+    async fn classify(&self, prompt: &str) -> Result<PromptAnalysis, ClassifierError>;
+}
 
 pub struct RecommendOptions {
     pub quality_weight: f32,
