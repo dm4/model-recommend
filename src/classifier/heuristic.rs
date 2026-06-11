@@ -1,0 +1,110 @@
+//! Rule-based prompt classifier.
+
+use crate::types::TaskType;
+use regex::Regex;
+use std::sync::LazyLock;
+
+static RE_CODE_FENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"```").unwrap());
+static RE_CODE_KEYWORDS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(function|class|impl|struct|def|fn|implement|refactor|debug|stack trace|compile|cargo|npm|pip)\b").unwrap()
+});
+static RE_TRANSLATION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(translate|translation)\b|翻譯|翻译").unwrap()
+});
+static RE_SUMMARIZATION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(summarize|summary|tl;dr|tldr|key points|recap)\b|摘要|總結").unwrap()
+});
+static RE_CREATIVE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(story|poem|haiku|novel|creative|fiction|character|plot|lyrics)\b|故事|詩").unwrap()
+});
+static RE_REASONING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(prove|derive|step by step|reasoning|why|explain how|solve|calculate)\b|[=∑∫∂√≤≥≠±×÷]|\bx\^[0-9]").unwrap()
+});
+
+/// Returns the inferred task type and the total signal strength
+/// (sum of weighted regex hits) for the winning task.
+pub fn classify_task_type(prompt: &str) -> (TaskType, u32) {
+    let mut votes = [0u32; 6];
+
+    if RE_CODE_FENCE.is_match(prompt) { votes[TaskType::Code as usize] += 2; }
+    if RE_CODE_KEYWORDS.is_match(prompt) { votes[TaskType::Code as usize] += 1; }
+
+    if RE_TRANSLATION.is_match(prompt) { votes[TaskType::Translation as usize] += 2; }
+    if RE_SUMMARIZATION.is_match(prompt) { votes[TaskType::Summarization as usize] += 2; }
+    if RE_CREATIVE.is_match(prompt) { votes[TaskType::Creative as usize] += 2; }
+    if RE_REASONING.is_match(prompt) { votes[TaskType::Reasoning as usize] += 1; }
+
+    let (idx, &count) = votes.iter().enumerate().max_by_key(|(_, c)| *c).unwrap();
+    if count == 0 {
+        (TaskType::Chat, 0)
+    } else {
+        (index_to_task(idx), count)
+    }
+}
+
+fn index_to_task(i: usize) -> TaskType {
+    match i {
+        0 => TaskType::Code,
+        1 => TaskType::Reasoning,
+        2 => TaskType::Chat,
+        3 => TaskType::Translation,
+        4 => TaskType::Summarization,
+        5 => TaskType::Creative,
+        _ => TaskType::Chat,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_code_from_fence() {
+        let (t, s) = classify_task_type("Please optimize: ```rust fn x() {} ```");
+        assert_eq!(t, TaskType::Code);
+        assert!(s >= 2);
+    }
+
+    #[test]
+    fn detects_code_from_keyword() {
+        let (t, _) = classify_task_type("Implement a function in Python that sorts a list");
+        assert_eq!(t, TaskType::Code);
+    }
+
+    #[test]
+    fn detects_translation_english() {
+        let (t, _) = classify_task_type("Translate this paragraph to French");
+        assert_eq!(t, TaskType::Translation);
+    }
+
+    #[test]
+    fn detects_translation_chinese() {
+        let (t, _) = classify_task_type("把這段翻譯成日文");
+        assert_eq!(t, TaskType::Translation);
+    }
+
+    #[test]
+    fn detects_summarization() {
+        let (t, _) = classify_task_type("Give me a tl;dr of this article");
+        assert_eq!(t, TaskType::Summarization);
+    }
+
+    #[test]
+    fn detects_creative() {
+        let (t, _) = classify_task_type("Write a short story about a robot");
+        assert_eq!(t, TaskType::Creative);
+    }
+
+    #[test]
+    fn detects_reasoning() {
+        let (t, _) = classify_task_type("Solve x^2 = 16 step by step");
+        assert_eq!(t, TaskType::Reasoning);
+    }
+
+    #[test]
+    fn defaults_to_chat() {
+        let (t, signals) = classify_task_type("Hi there, how are you today?");
+        assert_eq!(t, TaskType::Chat);
+        assert_eq!(signals, 0);
+    }
+}
