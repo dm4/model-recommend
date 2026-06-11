@@ -3,4 +3,5 @@
 pub mod classifier;
 pub mod error;
 pub mod registry;
+pub mod scorer;
 pub mod types;
