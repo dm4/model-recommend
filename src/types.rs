@@ -76,6 +76,37 @@ pub struct Recommendation {
     pub reasoning: String,
 }
 
+use crate::classifier::llm::LlmClassifier;
+
+pub struct RecommendOptions {
+    pub quality_weight: f32,
+    pub confidence_threshold: f32,
+    pub close_call_gap: f32,
+    pub llm_fallback: Option<Box<dyn LlmClassifier>>,
+}
+
+impl Default for RecommendOptions {
+    fn default() -> Self {
+        Self {
+            quality_weight: 0.5,
+            confidence_threshold: 0.6,
+            close_call_gap: 0.05,
+            llm_fallback: None,
+        }
+    }
+}
+
+impl std::fmt::Debug for RecommendOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RecommendOptions")
+            .field("quality_weight", &self.quality_weight)
+            .field("confidence_threshold", &self.confidence_threshold)
+            .field("close_call_gap", &self.close_call_gap)
+            .field("llm_fallback", &self.llm_fallback.is_some())
+            .finish()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,6 +190,15 @@ mod tests {
         let json = serde_json::to_value(&a).unwrap();
         assert_eq!(json["task_type"], "reasoning");
         assert_eq!(json["source"], "heuristic");
+    }
+
+    #[test]
+    fn recommend_options_default_values() {
+        let opts = RecommendOptions::default();
+        assert!((opts.quality_weight - 0.5).abs() < 1e-6);
+        assert!((opts.confidence_threshold - 0.6).abs() < 1e-6);
+        assert!((opts.close_call_gap - 0.05).abs() < 1e-6);
+        assert!(opts.llm_fallback.is_none());
     }
 
     #[test]
