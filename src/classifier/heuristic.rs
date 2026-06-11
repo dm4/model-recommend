@@ -2,6 +2,7 @@
 
 use crate::types::Difficulty;
 use crate::types::TaskType;
+use crate::types::{AnalysisSource, PromptAnalysis};
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -68,6 +69,29 @@ pub fn estimate_tokens(prompt: &str, task: TaskType) -> (u32, u32) {
         TaskType::Creative => 600,
     };
     (input_tokens, output_tokens)
+}
+
+pub fn classify(prompt: &str) -> PromptAnalysis {
+    let (task_type, signal_strength) = classify_task_type(prompt);
+    let difficulty = classify_difficulty(prompt);
+    let (in_tokens, out_tokens) = estimate_tokens(prompt, task_type);
+    let confidence = signals_to_confidence(signal_strength);
+    PromptAnalysis {
+        task_type,
+        difficulty,
+        estimated_input_tokens: in_tokens,
+        estimated_output_tokens: out_tokens,
+        confidence,
+        source: AnalysisSource::Heuristic,
+    }
+}
+
+fn signals_to_confidence(signal_strength: u32) -> f32 {
+    // 0 signals → 0.3 (only the default Chat); each additional signal asymptotically increases confidence.
+    if signal_strength == 0 { return 0.3; }
+    let base = 0.55;
+    let bump = 1.0 - (-(signal_strength as f32) * 0.6).exp();
+    (base + 0.4 * bump).min(0.95)
 }
 
 /// Returns the inferred task type and the total signal strength
@@ -209,5 +233,30 @@ mod tests {
     fn token_estimate_code_output_within_default_band() {
         let (_, out) = estimate_tokens("write a function", TaskType::Code);
         assert!((200..=800).contains(&out), "out={out}");
+    }
+
+    #[test]
+    fn classify_combines_into_analysis() {
+        let analysis = classify("Translate this paragraph to French");
+        assert_eq!(analysis.task_type, TaskType::Translation);
+        assert!(analysis.confidence > 0.5);
+        assert!(analysis.estimated_input_tokens > 0);
+        assert!(matches!(analysis.source, crate::types::AnalysisSource::Heuristic));
+    }
+
+    #[test]
+    fn classify_no_signals_has_low_confidence() {
+        let analysis = classify("hi");
+        assert_eq!(analysis.task_type, TaskType::Chat);
+        assert!(analysis.confidence < 0.5);
+    }
+
+    #[test]
+    fn classify_multiple_signals_has_high_confidence() {
+        let p = "```python\ndef sort_list(items): pass\n```\n\
+                 Implement this function and refactor the existing class.";
+        let analysis = classify(p);
+        assert_eq!(analysis.task_type, TaskType::Code);
+        assert!(analysis.confidence >= 0.7, "got {}", analysis.confidence);
     }
 }
