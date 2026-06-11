@@ -1,6 +1,7 @@
 //! Public data types.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -28,6 +29,34 @@ pub enum AnalysisSource {
     LlmFallback,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelInfo {
+    pub name: String,
+    pub input_cost_per_mtok: f64,
+    pub output_cost_per_mtok: f64,
+    pub context_window: u32,
+    pub task_scores: BTreeMap<TaskType, f32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ModelOverrides {
+    #[serde(default)]
+    pub input_cost_per_mtok: Option<f64>,
+    #[serde(default)]
+    pub output_cost_per_mtok: Option<f64>,
+    #[serde(default)]
+    pub context_window: Option<u32>,
+    #[serde(default)]
+    pub task_scores: Option<BTreeMap<TaskType, f32>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "data", rename_all = "snake_case")]
+pub enum ModelSpec {
+    Name(String),
+    WithOverrides { name: String, overrides: ModelOverrides },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -50,5 +79,51 @@ mod tests {
     fn analysis_source_serializes_snake_case() {
         let json = serde_json::to_string(&AnalysisSource::LlmFallback).unwrap();
         assert_eq!(json, "\"llm_fallback\"");
+    }
+
+    #[test]
+    fn model_info_serializes_with_task_scores() {
+        let mut scores = std::collections::BTreeMap::new();
+        scores.insert(TaskType::Code, 0.85);
+        let m = ModelInfo {
+            name: "demo".into(),
+            input_cost_per_mtok: 1.0,
+            output_cost_per_mtok: 2.0,
+            context_window: 8192,
+            task_scores: scores,
+        };
+        let json = serde_json::to_value(&m).unwrap();
+        assert_eq!(json["name"], "demo");
+        assert!(json["task_scores"]["code"].is_number());
+    }
+
+    #[test]
+    fn model_spec_name_variant_round_trips() {
+        let spec = ModelSpec::Name("gpt-x".into());
+        let json = serde_json::to_string(&spec).unwrap();
+        let back: ModelSpec = serde_json::from_str(&json).unwrap();
+        assert!(matches!(back, ModelSpec::Name(ref n) if n == "gpt-x"));
+    }
+
+    #[test]
+    fn model_spec_with_overrides_round_trips() {
+        let spec = ModelSpec::WithOverrides {
+            name: "gpt-x".into(),
+            overrides: ModelOverrides {
+                input_cost_per_mtok: Some(0.5),
+                output_cost_per_mtok: None,
+                context_window: None,
+                task_scores: None,
+            },
+        };
+        let json = serde_json::to_string(&spec).unwrap();
+        let back: ModelSpec = serde_json::from_str(&json).unwrap();
+        match back {
+            ModelSpec::WithOverrides { name, overrides } => {
+                assert_eq!(name, "gpt-x");
+                assert_eq!(overrides.input_cost_per_mtok, Some(0.5));
+            }
+            _ => panic!("expected WithOverrides"),
+        }
     }
 }
