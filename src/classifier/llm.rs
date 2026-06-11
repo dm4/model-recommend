@@ -2,6 +2,7 @@ use crate::error::ClassifierError;
 use crate::types::{AnalysisSource, Difficulty, PromptAnalysis, TaskType};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 #[async_trait]
 pub trait LlmClassifier: Send + Sync {
@@ -87,6 +88,61 @@ pub(crate) fn parse_response(body: &str) -> Result<PromptAnalysis, ClassifierErr
         confidence: analysis.confidence.clamp(0.0, 1.0),
         source: AnalysisSource::LlmFallback,
     })
+}
+
+pub struct OpenAiClassifier {
+    client: reqwest::Client,
+    base_url: String,
+    api_key: String,
+    model: String,
+    timeout: Duration,
+}
+
+impl OpenAiClassifier {
+    pub fn new(base_url: impl Into<String>, api_key: impl Into<String>, model: impl Into<String>) -> Self {
+        Self {
+            client: reqwest::Client::new(),
+            base_url: base_url.into(),
+            api_key: api_key.into(),
+            model: model.into(),
+            timeout: Duration::from_secs(5),
+        }
+    }
+
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+}
+
+#[async_trait]
+impl LlmClassifier for OpenAiClassifier {
+    async fn classify(&self, prompt: &str) -> Result<PromptAnalysis, ClassifierError> {
+        let body = build_request_body(&self.model, prompt);
+        let url = format!("{}/chat/completions", self.base_url.trim_end_matches('/'));
+
+        let fut = async {
+            let resp = self
+                .client
+                .post(&url)
+                .bearer_auth(&self.api_key)
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| ClassifierError::Http(e.to_string()))?;
+            let status = resp.status();
+            let text = resp.text().await.map_err(|e| ClassifierError::Http(e.to_string()))?;
+            if !status.is_success() {
+                return Err(ClassifierError::Http(format!("status {status}: {text}")));
+            }
+            parse_response(&text)
+        };
+
+        match tokio::time::timeout(self.timeout, fut).await {
+            Ok(result) => result,
+            Err(_) => Err(ClassifierError::Timeout),
+        }
+    }
 }
 
 #[cfg(test)]
