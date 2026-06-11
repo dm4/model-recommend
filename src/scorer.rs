@@ -2,7 +2,7 @@
 
 use crate::error::RecommendError;
 use crate::registry::builtin_registry;
-use crate::types::{ModelInfo, ModelOverrides, ModelSpec};
+use crate::types::{Difficulty, ModelInfo, ModelOverrides, ModelSpec, TaskType};
 use std::collections::BTreeMap;
 
 pub fn resolve_models(specs: &[ModelSpec]) -> Result<Vec<ModelInfo>, RecommendError> {
@@ -57,6 +57,16 @@ fn apply_overrides(
     if let Some(v) = o.context_window { info.context_window = v; }
     if let Some(ref v) = o.task_scores { info.task_scores = v.clone(); }
     Ok(info)
+}
+
+pub fn quality(model: &ModelInfo, task: TaskType, difficulty: Difficulty) -> f32 {
+    let base = model.task_scores.get(&task).copied().unwrap_or(0.0);
+    let floor = match difficulty {
+        Difficulty::Easy => 0.40,
+        Difficulty::Medium => 0.60,
+        Difficulty::Hard => 0.75,
+    };
+    if base >= floor { base } else { base * 0.5 }
 }
 
 #[cfg(test)]
@@ -131,5 +141,46 @@ mod tests {
         };
         let err = resolve_models(&[spec]).unwrap_err();
         assert!(matches!(err, RecommendError::UnknownModel { ref name } if name == "custom-x"));
+    }
+
+    use crate::types::Difficulty;
+
+    fn model_with_code_score(s: f32) -> ModelInfo {
+        let mut ts = BTreeMap::new();
+        ts.insert(TaskType::Code, s);
+        ModelInfo {
+            name: "m".into(),
+            input_cost_per_mtok: 1.0,
+            output_cost_per_mtok: 1.0,
+            context_window: 1000,
+            task_scores: ts,
+        }
+    }
+
+    #[test]
+    fn quality_above_floor_passes_through() {
+        let m = model_with_code_score(0.9);
+        let q = quality(&m, TaskType::Code, Difficulty::Hard);
+        assert!((q - 0.9).abs() < 1e-6);
+    }
+
+    #[test]
+    fn quality_below_floor_is_halved() {
+        let m = model_with_code_score(0.7);
+        let q = quality(&m, TaskType::Code, Difficulty::Hard); // floor 0.75
+        assert!((q - 0.35).abs() < 1e-6);
+    }
+
+    #[test]
+    fn quality_missing_task_score_is_zero() {
+        let m = ModelInfo {
+            name: "x".into(),
+            input_cost_per_mtok: 0.0,
+            output_cost_per_mtok: 0.0,
+            context_window: 0,
+            task_scores: BTreeMap::new(),
+        };
+        let q = quality(&m, TaskType::Code, Difficulty::Easy);
+        assert_eq!(q, 0.0);
     }
 }
