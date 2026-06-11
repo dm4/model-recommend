@@ -1,0 +1,51 @@
+[
+  {
+    "name": "rust_function",
+    "prompt": "Implement a Rust function that returns the nth Fibonacci number.",
+    "expected_task": "code",
+    "expected_difficulty_min": "easy",
+    "expected_difficulty_max": "medium"
+  },
+  {
+    "name": "translate_paragraph",
+    "prompt": "Translate the following paragraph into French: Hello world.",
+    "expected_task": "translation",
+    "expected_difficulty_min": "easy",
+    "expected_difficulty_max": "medium"
+  },
+  {
+    "name": "summarize_article",
+    "prompt": "Give me a tl;dr of this article: <very long body that goes on and on with many sentences and details and explanation that really should be condensed substantially>",
+    "expected_task": "summarization",
+    "expected_difficulty_min": "easy",
+    "expected_difficulty_max": "medium"
+  },
+  {
+    "name": "creative_story",
+    "prompt": "Write a short story about a curious robot exploring an abandoned space station.",
+    "expected_task": "creative",
+    "expected_difficulty_min": "easy",
+    "expected_difficulty_max": "medium"
+  },
+  {
+    "name": "math_reasoning",
+    "prompt": "Prove that ∑(1/n^2) converges to π^2/6 step by step.",
+    "expected_task": "reasoning",
+    "expected_difficulty_min": "hard",
+    "expected_difficulty_max": "hard"
+  },
+  {
+    "name": "simple_chat",
+    "prompt": "Hi there, how are you today?",
+    "expected_task": "chat",
+    "expected_difficulty_min": "easy",
+    "expected_difficulty_max": "easy"
+  },
+  {
+    "name": "multistep_pipeline",
+    "prompt": "First, parse the file. Then, group records by customer. And then, summarize the differences. Finally, write a report.",
+    "expected_task": "summarization",
+    "expected_difficulty_min": "hard",
+    "expected_difficulty_max": "hard"
+  }
+]
