@@ -50,6 +50,26 @@ pub fn classify_difficulty(prompt: &str) -> Difficulty {
     else { Easy }
 }
 
+/// Returns `(estimated_input_tokens, estimated_output_tokens)`.
+pub fn estimate_tokens(prompt: &str, task: TaskType) -> (u32, u32) {
+    let words = prompt.split_whitespace().count();
+    let input_tokens = ((words as f32) * 1.3).ceil() as u32;
+    let input_tokens = input_tokens.max(1);
+    let output_tokens = match task {
+        TaskType::Translation => input_tokens,
+        TaskType::Summarization => (input_tokens / 4).max(50),
+        TaskType::Code => match input_tokens {
+            0..=50 => 300,
+            51..=200 => 500,
+            _ => 800,
+        },
+        TaskType::Chat => 256,
+        TaskType::Reasoning => 512,
+        TaskType::Creative => 600,
+    };
+    (input_tokens, output_tokens)
+}
+
 /// Returns the inferred task type and the total signal strength
 /// (sum of weighted regex hits) for the winning task.
 pub fn classify_task_type(prompt: &str) -> (TaskType, u32) {
@@ -162,5 +182,32 @@ mod tests {
     fn math_prompt_is_hard() {
         let d = classify_difficulty("Prove that ∑(1/n^2) converges to π^2/6");
         assert_eq!(d, Difficulty::Hard);
+    }
+
+    #[test]
+    fn token_estimate_input_grows_with_words() {
+        let short = estimate_tokens("hello world", TaskType::Chat);
+        let long = estimate_tokens(&"hello world ".repeat(100), TaskType::Chat);
+        assert!(long.0 > short.0);
+    }
+
+    #[test]
+    fn token_estimate_translation_output_roughly_equals_input() {
+        let p = "translate: ".to_string() + &"word ".repeat(50);
+        let (inp, out) = estimate_tokens(&p, TaskType::Translation);
+        let ratio = out as f32 / inp as f32;
+        assert!((0.7..1.4).contains(&ratio), "ratio={ratio}");
+    }
+
+    #[test]
+    fn token_estimate_summarization_output_smaller_than_input() {
+        let (inp, out) = estimate_tokens(&"word ".repeat(400), TaskType::Summarization);
+        assert!(out < inp / 2);
+    }
+
+    #[test]
+    fn token_estimate_code_output_within_default_band() {
+        let (_, out) = estimate_tokens("write a function", TaskType::Code);
+        assert!((200..=800).contains(&out), "out={out}");
     }
 }
