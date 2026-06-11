@@ -69,6 +69,26 @@ pub fn quality(model: &ModelInfo, task: TaskType, difficulty: Difficulty) -> f32
     if base >= floor { base } else { base * 0.5 }
 }
 
+pub fn estimate_cost(model: &ModelInfo, in_tokens: u32, out_tokens: u32) -> f64 {
+    let in_cost = in_tokens as f64 * model.input_cost_per_mtok / 1_000_000.0;
+    let out_cost = out_tokens as f64 * model.output_cost_per_mtok / 1_000_000.0;
+    in_cost + out_cost
+}
+
+pub fn cost_norm(costs: &[f64]) -> Vec<f64> {
+    if costs.is_empty() { return Vec::new(); }
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    for &c in costs {
+        if c < min { min = c; }
+        if c > max { max = c; }
+    }
+    if (max - min).abs() < 1e-12 {
+        return vec![0.0; costs.len()];
+    }
+    costs.iter().map(|c| (c - min) / (max - min)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,5 +202,36 @@ mod tests {
         };
         let q = quality(&m, TaskType::Code, Difficulty::Easy);
         assert_eq!(q, 0.0);
+    }
+
+    #[test]
+    fn est_cost_uses_per_mtok_pricing() {
+        let m = ModelInfo {
+            name: "m".into(),
+            input_cost_per_mtok: 2.0,
+            output_cost_per_mtok: 4.0,
+            context_window: 0,
+            task_scores: BTreeMap::new(),
+        };
+        let c = estimate_cost(&m, 1_000_000, 1_000_000);
+        assert!((c - 6.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn cost_norm_zero_for_uniform_costs() {
+        let costs = [1.0, 1.0, 1.0];
+        let n = cost_norm(&costs);
+        for v in n {
+            assert!((v - 0.0).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn cost_norm_maps_min_to_zero_max_to_one() {
+        let costs = [0.5, 1.0, 2.0];
+        let n = cost_norm(&costs);
+        assert!((n[0] - 0.0).abs() < 1e-9);
+        assert!((n[2] - 1.0).abs() < 1e-9);
+        assert!(n[1] > 0.0 && n[1] < 1.0);
     }
 }
