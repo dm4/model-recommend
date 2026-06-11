@@ -57,6 +57,25 @@ pub enum ModelSpec {
     WithOverrides { name: String, overrides: ModelOverrides },
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PromptAnalysis {
+    pub task_type: TaskType,
+    pub difficulty: Difficulty,
+    pub estimated_input_tokens: u32,
+    pub estimated_output_tokens: u32,
+    pub confidence: f32,
+    pub source: AnalysisSource,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Recommendation {
+    pub name: String,
+    pub score: f32,
+    pub quality_score: f32,
+    pub estimated_cost_usd: f64,
+    pub reasoning: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,5 +144,35 @@ mod tests {
             }
             _ => panic!("expected WithOverrides"),
         }
+    }
+
+    #[test]
+    fn prompt_analysis_serializes_snake_case_source() {
+        let a = PromptAnalysis {
+            task_type: TaskType::Reasoning,
+            difficulty: Difficulty::Medium,
+            estimated_input_tokens: 100,
+            estimated_output_tokens: 200,
+            confidence: 0.8,
+            source: AnalysisSource::Heuristic,
+        };
+        let json = serde_json::to_value(&a).unwrap();
+        assert_eq!(json["task_type"], "reasoning");
+        assert_eq!(json["source"], "heuristic");
+    }
+
+    #[test]
+    fn recommendation_round_trip() {
+        let r = Recommendation {
+            name: "gpt-x".into(),
+            score: 0.7,
+            quality_score: 0.8,
+            estimated_cost_usd: 0.01,
+            reasoning: "demo".into(),
+        };
+        let json = serde_json::to_string(&r).unwrap();
+        let back: Recommendation = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.name, "gpt-x");
+        assert!((back.score - 0.7).abs() < 1e-6);
     }
 }
