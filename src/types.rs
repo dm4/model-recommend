@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use crate::error::ClassifierError;
 
+/// The broad category of work the prompt is asking a model to perform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskType {
@@ -17,6 +18,7 @@ pub enum TaskType {
     Creative,
 }
 
+/// Estimated difficulty of the prompt, used to weight quality vs cost in scoring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Difficulty {
@@ -25,6 +27,7 @@ pub enum Difficulty {
     Hard,
 }
 
+/// Indicates whether a [`PromptAnalysis`] was produced by the fast heuristic or an LLM fallback.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AnalysisSource {
@@ -32,6 +35,7 @@ pub enum AnalysisSource {
     LlmFallback,
 }
 
+/// Static capabilities and cost data for a single LLM, stored in the built-in registry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ModelInfo {
     pub name: String,
@@ -41,6 +45,7 @@ pub struct ModelInfo {
     pub task_scores: BTreeMap<TaskType, f32>,
 }
 
+/// Optional per-candidate overrides that replace registry values when scoring a specific call.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ModelOverrides {
     #[serde(default)]
@@ -53,6 +58,7 @@ pub struct ModelOverrides {
     pub task_scores: Option<BTreeMap<TaskType, f32>>,
 }
 
+/// Identifies a candidate model, either by name alone or with per-call cost/score overrides.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "data", rename_all = "snake_case")]
 pub enum ModelSpec {
@@ -60,6 +66,7 @@ pub enum ModelSpec {
     WithOverrides { name: String, overrides: ModelOverrides },
 }
 
+/// Structured interpretation of a prompt produced by the heuristic or LLM classifier.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PromptAnalysis {
     pub task_type: TaskType,
@@ -70,6 +77,7 @@ pub struct PromptAnalysis {
     pub source: AnalysisSource,
 }
 
+/// A single ranked model returned by [`crate::recommend`], with its composite score and reasoning.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Recommendation {
     pub name: String,
@@ -79,11 +87,19 @@ pub struct Recommendation {
     pub reasoning: String,
 }
 
+/// Classify a prompt into a [`PromptAnalysis`] using an external LLM.
+///
+/// Implement this trait to plug in any OpenAI-compatible or proprietary model as the
+/// high-confidence fallback classifier. The built-in implementation is [`crate::OpenAiClassifier`].
+/// `classify` is called only when the fast heuristic is low-confidence or top candidates are very
+/// close in score, so latency is usually acceptable.
 #[async_trait]
 pub trait LlmClassifier: Send + Sync {
     async fn classify(&self, prompt: &str) -> Result<PromptAnalysis, ClassifierError>;
 }
 
+/// Tuning knobs for [`crate::recommend`]: quality/cost trade-off, fallback thresholds, and an
+/// optional LLM classifier to consult when the heuristic is uncertain.
 pub struct RecommendOptions {
     pub quality_weight: f32,
     pub confidence_threshold: f32,

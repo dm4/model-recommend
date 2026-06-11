@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 
 static REGISTRY: LazyLock<BTreeMap<String, ModelInfo>> = LazyLock::new(build);
 
+/// Return the compile-time registry of known models, keyed by model name.
 pub fn builtin_registry() -> &'static BTreeMap<String, ModelInfo> {
     &REGISTRY
 }

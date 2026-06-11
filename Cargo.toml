@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 description = "Rank candidate LLMs against a prompt by quality vs cost."
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/secondstate/model-suggest"
+keywords = ["llm", "model-selection", "ranking", "ai", "openai"]
+categories = ["api-bindings", "algorithms"]
 
 [dependencies]
 serde       = { version = "1", features = ["derive"] }

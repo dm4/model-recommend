@@ -6,6 +6,33 @@ use crate::scorer::{rank, resolve_models};
 use crate::types::{ModelSpec, Recommendation, RecommendOptions};
 use std::time::Duration;
 
+/// Rank a list of candidate models for the given prompt by expected quality and cost,
+/// returning them most-recommended first.
+///
+/// The default path is fully offline: a heuristic classifier extracts task type, difficulty,
+/// and token estimates from the prompt, and each candidate is scored by its task-specific
+/// ability and estimated cost. If `options.llm_fallback` is set, the classifier is consulted
+/// when the heuristic is low-confidence or the top candidates are very close in score.
+///
+/// # Errors
+///
+/// Returns [`RecommendError`] if `models` is empty, any name is not in the registry, or
+/// `options` contains out-of-range values.
+///
+/// # Example
+///
+/// ```no_run
+/// # use model_suggest::{recommend, ModelSpec, RecommendOptions};
+/// # async fn run() -> Result<(), Box<dyn std::error::Error>> {
+/// let models = vec![
+///     ModelSpec::Name("gpt-5".into()),
+///     ModelSpec::Name("claude-haiku-4-5".into()),
+/// ];
+/// let ranked = recommend("Write a Rust function ...", &models, &RecommendOptions::default()).await?;
+/// println!("Best pick: {}", ranked[0].name);
+/// # Ok(())
+/// # }
+/// ```
 pub async fn recommend(
     prompt: &str,
     models: &[ModelSpec],

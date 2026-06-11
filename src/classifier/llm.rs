@@ -84,6 +84,8 @@ pub(crate) fn parse_response(body: &str) -> Result<PromptAnalysis, ClassifierErr
     })
 }
 
+/// An [`crate::LlmClassifier`] that calls any OpenAI-compatible `/chat/completions` endpoint
+/// to classify a prompt into a [`crate::types::PromptAnalysis`].
 pub struct OpenAiClassifier {
     client: reqwest::Client,
     base_url: String,
@@ -92,6 +94,8 @@ pub struct OpenAiClassifier {
 }
 
 impl OpenAiClassifier {
+    /// Create a new classifier pointing at `base_url` (e.g. `"https://api.openai.com/v1"`)
+    /// and authenticating with `api_key`, using `model` as the chat model name.
     pub fn new(base_url: impl Into<String>, api_key: impl Into<String>, model: impl Into<String>) -> Self {
         Self {
             client: reqwest::Client::new(),

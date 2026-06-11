@@ -2,6 +2,7 @@
 
 use thiserror::Error;
 
+/// Errors returned by [`crate::recommend`].
 #[derive(Debug, Error)]
 pub enum RecommendError {
     #[error("model '{name}' not in registry and no overrides provided")]
@@ -14,6 +15,7 @@ pub enum RecommendError {
     InvalidConfidenceThreshold(f32),
 }
 
+/// Errors produced by an [`crate::LlmClassifier`] implementation when classifying a prompt.
 #[derive(Debug, Error)]
 pub enum ClassifierError {
     #[error("HTTP error: {0}")]
