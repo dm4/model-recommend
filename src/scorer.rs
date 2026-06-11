@@ -2,7 +2,7 @@
 
 use crate::error::RecommendError;
 use crate::registry::builtin_registry;
-use crate::types::{Difficulty, ModelInfo, ModelOverrides, ModelSpec, TaskType};
+use crate::types::{AnalysisSource, Difficulty, ModelInfo, ModelOverrides, ModelSpec, PromptAnalysis, Recommendation, TaskType};
 use std::collections::BTreeMap;
 
 pub fn resolve_models(specs: &[ModelSpec]) -> Result<Vec<ModelInfo>, RecommendError> {
@@ -87,6 +87,76 @@ pub fn cost_norm(costs: &[f64]) -> Vec<f64> {
         return vec![0.0; costs.len()];
     }
     costs.iter().map(|c| (c - min) / (max - min)).collect()
+}
+
+pub fn rank(models: &[ModelInfo], analysis: &PromptAnalysis, quality_weight: f32) -> Vec<Recommendation> {
+    let qualities: Vec<f32> = models
+        .iter()
+        .map(|m| quality(m, analysis.task_type, analysis.difficulty))
+        .collect();
+    let base_qualities: Vec<f32> = models
+        .iter()
+        .map(|m| m.task_scores.get(&analysis.task_type).copied().unwrap_or(0.0))
+        .collect();
+    let costs: Vec<f64> = models
+        .iter()
+        .map(|m| estimate_cost(m, analysis.estimated_input_tokens, analysis.estimated_output_tokens))
+        .collect();
+    let costs_norm = cost_norm(&costs);
+
+    let floor = match analysis.difficulty {
+        Difficulty::Easy => 0.40,
+        Difficulty::Medium => 0.60,
+        Difficulty::Hard => 0.75,
+    };
+
+    let mut out: Vec<Recommendation> = models
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let q = qualities[i];
+            let cn = costs_norm[i];
+            let score = quality_weight * q - (1.0 - quality_weight) * cn as f32;
+            let reasoning = compose_reasoning(
+                base_qualities[i],
+                floor,
+                analysis.task_type,
+                analysis.difficulty,
+                costs[i],
+                analysis.source,
+            );
+            Recommendation {
+                name: m.name.clone(),
+                score,
+                quality_score: q,
+                estimated_cost_usd: costs[i],
+                reasoning,
+            }
+        })
+        .collect();
+
+    out.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    out
+}
+
+fn compose_reasoning(
+    base_quality: f32,
+    floor: f32,
+    task: TaskType,
+    difficulty: Difficulty,
+    cost: f64,
+    source: AnalysisSource,
+) -> String {
+    let mut parts = vec![format!(
+        "task={task:?}, difficulty={difficulty:?}, quality={base_quality:.2}, est_cost=${cost:.4}"
+    )];
+    if base_quality < floor {
+        parts.push("quality may be insufficient for this difficulty".to_string());
+    }
+    if matches!(source, AnalysisSource::LlmFallback) {
+        parts.push("classification via LLM fallback".to_string());
+    }
+    parts.join("; ")
 }
 
 #[cfg(test)]
@@ -233,5 +303,86 @@ mod tests {
         assert!((n[0] - 0.0).abs() < 1e-9);
         assert!((n[2] - 1.0).abs() < 1e-9);
         assert!(n[1] > 0.0 && n[1] < 1.0);
+    }
+
+    use crate::types::{AnalysisSource, PromptAnalysis};
+
+    fn cheap_strong() -> ModelInfo {
+        ModelInfo {
+            name: "cheap_strong".into(),
+            input_cost_per_mtok: 0.1,
+            output_cost_per_mtok: 0.2,
+            context_window: 1000,
+            task_scores: [(TaskType::Code, 0.9)].into_iter().collect(),
+        }
+    }
+
+    fn expensive_strong() -> ModelInfo {
+        ModelInfo {
+            name: "expensive_strong".into(),
+            input_cost_per_mtok: 10.0,
+            output_cost_per_mtok: 20.0,
+            context_window: 1000,
+            task_scores: [(TaskType::Code, 0.95)].into_iter().collect(),
+        }
+    }
+
+    fn cheap_weak() -> ModelInfo {
+        ModelInfo {
+            name: "cheap_weak".into(),
+            input_cost_per_mtok: 0.1,
+            output_cost_per_mtok: 0.2,
+            context_window: 1000,
+            task_scores: [(TaskType::Code, 0.5)].into_iter().collect(),
+        }
+    }
+
+    fn analysis(task: TaskType, diff: Difficulty) -> PromptAnalysis {
+        PromptAnalysis {
+            task_type: task,
+            difficulty: diff,
+            estimated_input_tokens: 1000,
+            estimated_output_tokens: 1000,
+            confidence: 0.9,
+            source: AnalysisSource::Heuristic,
+        }
+    }
+
+    #[test]
+    fn rank_quality_only_picks_strongest() {
+        let models = vec![cheap_weak(), cheap_strong(), expensive_strong()];
+        let r = rank(&models, &analysis(TaskType::Code, Difficulty::Medium), 1.0);
+        assert_eq!(r[0].name, "expensive_strong");
+    }
+
+    #[test]
+    fn rank_cost_only_picks_cheapest() {
+        let models = vec![cheap_weak(), cheap_strong(), expensive_strong()];
+        let r = rank(&models, &analysis(TaskType::Code, Difficulty::Medium), 0.0);
+        assert!(r[0].name == "cheap_strong" || r[0].name == "cheap_weak");
+        assert_eq!(r.last().unwrap().name, "expensive_strong");
+    }
+
+    #[test]
+    fn rank_balanced_favours_cheap_strong() {
+        let models = vec![cheap_weak(), cheap_strong(), expensive_strong()];
+        let r = rank(&models, &analysis(TaskType::Code, Difficulty::Medium), 0.5);
+        assert_eq!(r[0].name, "cheap_strong");
+    }
+
+    #[test]
+    fn rank_below_floor_still_returns_ordered_list() {
+        let models = vec![cheap_weak()];
+        let r = rank(&models, &analysis(TaskType::Code, Difficulty::Hard), 0.5);
+        assert_eq!(r.len(), 1);
+        assert!(r[0].reasoning.contains("quality may be insufficient"));
+    }
+
+    #[test]
+    fn rank_single_candidate_has_zero_cost_norm() {
+        let models = vec![cheap_strong()];
+        let r = rank(&models, &analysis(TaskType::Code, Difficulty::Easy), 0.5);
+        assert_eq!(r.len(), 1);
+        assert!((r[0].score - 0.45).abs() < 1e-6);
     }
 }
