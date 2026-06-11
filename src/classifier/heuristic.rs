@@ -1,5 +1,6 @@
 //! Rule-based prompt classifier.
 
+use crate::types::Difficulty;
 use crate::types::TaskType;
 use regex::Regex;
 use std::sync::LazyLock;
@@ -20,6 +21,34 @@ static RE_CREATIVE: LazyLock<Regex> = LazyLock::new(|| {
 static RE_REASONING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(prove|derive|step by step|reasoning|why|explain how|solve|calculate)\b|[=∑∫∂√≤≥≠±×÷]|\bx\^[0-9]").unwrap()
 });
+
+static RE_MULTISTEP: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(first|then|next|finally|step \d|and then)\b").unwrap()
+});
+static RE_MATH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[=∑∫∂√≤≥≠±×÷π]|\bx\^[0-9]").unwrap()
+});
+
+pub fn classify_difficulty(prompt: &str) -> Difficulty {
+    use Difficulty::*;
+
+    let len = prompt.chars().count();
+    let multistep_hits = RE_MULTISTEP.find_iter(prompt).count();
+    let has_math = RE_MATH.is_match(prompt);
+    let has_code = RE_CODE_FENCE.is_match(prompt);
+
+    let mut score: i32 = 0;
+    if len > 800 { score += 2; }
+    else if len > 200 { score += 1; }
+    if multistep_hits >= 3 { score += 2; }
+    else if multistep_hits >= 1 { score += 1; }
+    if has_math { score += 2; }
+    if has_code && len > 300 { score += 1; }
+
+    if score >= 2 { Hard }
+    else if score >= 1 { Medium }
+    else { Easy }
+}
 
 /// Returns the inferred task type and the total signal strength
 /// (sum of weighted regex hits) for the winning task.
@@ -106,5 +135,32 @@ mod tests {
         let (t, signals) = classify_task_type("Hi there, how are you today?");
         assert_eq!(t, TaskType::Chat);
         assert_eq!(signals, 0);
+    }
+
+    #[test]
+    fn short_simple_prompt_is_easy() {
+        let d = classify_difficulty("What is 2+2?");
+        assert_eq!(d, Difficulty::Easy);
+    }
+
+    #[test]
+    fn long_prompt_is_at_least_medium() {
+        let p = "Please ".repeat(200);
+        let d = classify_difficulty(&p);
+        assert!(matches!(d, Difficulty::Medium | Difficulty::Hard));
+    }
+
+    #[test]
+    fn multistep_prompt_is_hard() {
+        let p = "First, parse the file. Then, group records. \
+                 And then, summarize the differences. Finally, write a report.";
+        let d = classify_difficulty(p);
+        assert_eq!(d, Difficulty::Hard);
+    }
+
+    #[test]
+    fn math_prompt_is_hard() {
+        let d = classify_difficulty("Prove that ∑(1/n^2) converges to π^2/6");
+        assert_eq!(d, Difficulty::Hard);
     }
 }
